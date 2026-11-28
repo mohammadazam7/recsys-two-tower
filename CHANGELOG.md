@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `recsys.ranking`: a listwise ranker over retrieved candidates, and
+  `examples/ranking_benchmark.py`, which compares it with retrieval order and reports
+  the difference with a bootstrap interval.
+- `recsys.metrics`: NDCG, MAP, MRR and recall at k, per user and averaged, and a paired
+  bootstrap for comparing two orderings.
 - `recsys.index`: exact (flat) and approximate (IVF) item indexes with FAISS, retrieval
   that excludes items a user has already seen, recall against the exact answer, and
   `examples/ann_benchmark.py` to reproduce the README tables.

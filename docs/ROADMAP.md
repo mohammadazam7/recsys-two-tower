@@ -9,7 +9,7 @@ Each milestone lands on its own branch with tests and is merged when complete. C
       the validation split.
 - [x] **M3: ANN index** (Nov 26). FAISS flat and IVF indexes over item embeddings,
       recall versus exact search, latency per query.
-- [ ] **M4: Ranking** (Nov 15 to Nov 21). Ranking model over retrieved candidates, NDCG@k
+- [x] **M4: Ranking** (Nov 28). Ranking model over retrieved candidates, NDCG@k
       and MAP@k, comparison against retrieval-only ordering.
 - [ ] **M5: Serving** (Nov 22 to Nov 26). FastAPI endpoint for top-k recommendations, model
       and index loading, request latency measurement.
