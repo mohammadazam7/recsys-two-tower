@@ -6,9 +6,8 @@ A two-stage recommender: a two-tower model retrieves a few hundred candidates pe
 an approximate nearest neighbour index, and a ranking model orders them. Both stages are
 evaluated offline on a held-out temporal split and served behind a FastAPI endpoint.
 
-> **Status:** milestone 3. The two-tower retrieval model trains and is evaluated, and its
-> item embeddings can be searched exactly or approximately; the ranking model and API are
-> not built yet. See the
+> **Status:** milestone 4. Retrieval, approximate search and the ranking stage are built
+> and measured; the serving API is next. See the
 > [roadmap](docs/ROADMAP.md) for milestone dates.
 
 ## Overview
@@ -117,6 +116,45 @@ Measured on one thread of an Intel Xeon at 2.80GHz (2 vCPUs) with faiss-cpu 1.16
 
 ```bash
 python examples/ann_benchmark.py
+```
+
+## Ranking: a null result, reported as one
+
+`recsys.ranking` is the second stage. For each user it takes the 100 candidates retrieval
+returned, builds a feature vector per candidate (retrieval score, item popularity, user
+activity, the item's and the user's mean rating) and reorders them with a small network
+trained listwise. It is fitted on each user's validation item and scored on their later
+test item.
+
+On the synthetic dataset (8,000 users, 2,000 items) it does not beat the order retrieval
+already gave:
+
+| Order of the 100 candidates | recall@10 | NDCG@10 | MAP@10 |
+|---|---|---|---|
+| Retrieval order | 0.106 | 0.059 | 0.044 |
+| Popularity only | 0.092 | 0.051 | 0.039 |
+| Ranker | 0.106 | 0.059 | 0.044 |
+
+NDCG@10 of the ranker minus retrieval order is +0.0001, with a 95% interval of -0.0010
+to +0.0013 from a paired bootstrap over users: no difference. Sorting the same
+candidates by popularity alone is worse by 0.0072 (interval -0.0098 to -0.0046). The
+target is among the 100 candidates for 34.5% of users, which is the ceiling for any
+reordering.
+
+Why nothing is gained here: the synthetic interactions are generated from user and item
+vectors and a popularity prior, and that is all there is to know about them. The
+two-tower model has already learned it from the same interactions, so the features the
+ranker is given say nothing new. Training the ranker longer only fits the validation
+users better and scores lower on test. A ranking stage earns its place when it can use
+what retrieval cannot, such as item metadata, context or freshness, and this dataset has
+none. MovieLens, which does, could not be downloaded in the environment these numbers
+come from; `load_movielens` reads a local copy.
+
+The test suite does check that the ranker can learn: on features where the answer lies
+in a column retrieval does not use, it takes NDCG@5 from below 0.3 to above 0.9.
+
+```bash
+python examples/ranking_benchmark.py
 ```
 
 ## Design decisions
