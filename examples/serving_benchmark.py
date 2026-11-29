@@ -12,6 +12,9 @@ at a time from one client:
    HTTP parsing, routing, validation and JSON on top of 2.
 
 One in ten requests is for a user the model has not seen, to include the fallback.
+After training, torch and FAISS are each limited to one thread: a single small query
+gains nothing from more, and two thread pools competing for the same cores made the
+direct call many times slower than the same call inside the server.
 """
 
 from __future__ import annotations
@@ -20,8 +23,10 @@ import argparse
 import threading
 import time
 
+import faiss
 import httpx
 import numpy as np
+import torch
 import uvicorn
 
 from recsys.data import IdMap, temporal_split
@@ -52,6 +57,8 @@ def main() -> None:
     split = temporal_split(ids.encode(frame))
     tower = TowerConfig(n_users=len(ids.users), n_items=len(ids.items), output_dim=32)
     model, _ = fit(split.train, tower, TrainConfig(epochs=args.epochs, seed=0))
+    torch.set_num_threads(1)
+    faiss.omp_set_num_threads(1)
 
     rng = np.random.default_rng(0)
     known = rng.choice(np.asarray(ids.users), size=args.requests)
