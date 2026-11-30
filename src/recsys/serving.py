@@ -17,16 +17,22 @@ Latency is recorded inside the route, around the recommendation only, and report
 percentiles over the most recent requests. It leaves out the network and the JSON
 encoding, which ``examples/serving_benchmark.py`` measures from the client side.
 
+``save_bundle`` and ``load_bundle`` move a trained model between the process that trained
+it and the one that serves it, as one folder.
+
 FastAPI is an optional dependency (``pip install recsys-two-tower[serve]``); importing
 this module does not need it, only ``create_app`` does.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import time
 from collections import deque
 from collections.abc import Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -36,6 +42,8 @@ import torch
 from recsys.data import IdMap
 from recsys.index import IndexConfig, ItemIndex, retrieve
 from recsys.model import TwoTower
+from recsys.model import load as load_model
+from recsys.model import save as save_model
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -112,6 +120,65 @@ class Recommender:
         skip: Collection[int] = self._seen.get(position, set()) if exclude_seen else set()
         found = retrieve(self._index, query, k, [skip])[0]
         return Recommendation(user_id, self._raw(found), PERSONAL)
+
+
+MODEL_FILE, IDS_FILE, SEEN_FILE = "model.pt", "ids.json", "interactions.npz"
+BUNDLE_ENV = "RECSYS_BUNDLE"
+
+
+class BundleError(ValueError):
+    """A folder does not hold a complete, consistent bundle."""
+
+
+def save_bundle(directory: Path, model: TwoTower, ids: IdMap, train: pd.DataFrame) -> Path:
+    """Write everything a server needs to start into one folder: the model, the raw IDs
+    in index order, and the training interactions as two integer arrays. Nothing in it
+    is pickled, so loading a bundle cannot run code."""
+    directory.mkdir(parents=True, exist_ok=True)
+    save_model(model, str(directory / MODEL_FILE))
+    raw = {
+        "users": [_plain(u) for u in ids.users],
+        "items": [_plain(i) for i in ids.items],
+    }
+    (directory / IDS_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    np.savez_compressed(
+        directory / SEEN_FILE,
+        user_idx=train["user_idx"].to_numpy(dtype=np.int64),
+        item_idx=train["item_idx"].to_numpy(dtype=np.int64),
+    )
+    return directory
+
+
+def load_bundle(directory: Path, index: IndexConfig | None = None) -> Recommender:
+    """A :class:`Recommender` from a folder written by :func:`save_bundle`."""
+    missing = [n for n in (MODEL_FILE, IDS_FILE, SEEN_FILE) if not (directory / n).is_file()]
+    if missing:
+        raise BundleError(f"{directory} is not a bundle: {', '.join(missing)} missing")
+    model, _ = load_model(str(directory / MODEL_FILE))
+    try:
+        raw = json.loads((directory / IDS_FILE).read_text(encoding="utf-8"))
+        ids = IdMap(users=pd.Index(raw["users"]), items=pd.Index(raw["items"]))
+        with np.load(directory / SEEN_FILE, allow_pickle=False) as arrays:
+            train = pd.DataFrame({"user_idx": arrays["user_idx"], "item_idx": arrays["item_idx"]})
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as err:
+        raise BundleError(f"{directory} holds a damaged bundle: {err!r}") from None
+    if len(train) and (
+        train["user_idx"].max() >= len(ids.users) or train["item_idx"].max() >= len(ids.items)
+    ):
+        raise BundleError(f"{directory}: the interactions name users or items the ID map lacks")
+    try:
+        return Recommender(model, ids, train, index)
+    except ValueError as err:
+        raise BundleError(f"{directory}: {err}") from None
+
+
+def app_from_env() -> FastAPI:
+    """The application for the bundle named by ``RECSYS_BUNDLE``. This is the factory a
+    server process starts from: ``uvicorn recsys.serving:app_from_env --factory``."""
+    location = os.environ.get(BUNDLE_ENV)
+    if not location:
+        raise BundleError(f"set {BUNDLE_ENV} to a folder written by save_bundle")
+    return create_app(load_bundle(Path(location)))
 
 
 def _plain(value: object) -> Hashable:

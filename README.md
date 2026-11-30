@@ -171,14 +171,27 @@ GET /recommendations/someone-new?k=3
 {"user_id": "someone-new", "items": [7, 51, 3], "source": "popular"}
 ```
 
-```python
-from recsys.serving import Recommender, create_app
+The process that trains and the process that serves are usually not the same one, so a
+trained model is handed over as a folder:
 
-app = create_app(Recommender(model, ids, train))  # then: uvicorn your_module:app
+```python
+from pathlib import Path
+
+from recsys.serving import save_bundle
+
+save_bundle(Path("bundle"), model, ids, train)
+```
+
+```bash
+pip install -e ".[serve]"
+RECSYS_BUNDLE=bundle uvicorn recsys.serving:app_from_env --factory
 ```
 
 `model`, `ids` and `train` are the trained two-tower model, its `IdMap` and the encoded
-training interactions; `pip install -e ".[serve]"` adds FastAPI and uvicorn.
+training interactions. The bundle is three files: the model weights, the raw IDs in
+index order as JSON, and the interactions as two integer arrays. Nothing in it is
+pickled, so loading a bundle cannot run code. Within one process,
+`create_app(Recommender(model, ids, train))` skips the folder.
 
 A user the model was not trained on has no embedding. They get the most popular items,
 and the response says so, because a caller that cannot tell a personal list from a

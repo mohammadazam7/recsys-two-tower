@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,7 +9,15 @@ from fastapi.testclient import TestClient
 from recsys.data import IdMap
 from recsys.index import IndexConfig
 from recsys.model import TowerConfig, TwoTower
-from recsys.serving import LatencyLog, Recommender, create_app
+from recsys.serving import (
+    BundleError,
+    LatencyLog,
+    Recommender,
+    app_from_env,
+    create_app,
+    load_bundle,
+    save_bundle,
+)
 
 
 def interactions() -> pd.DataFrame:
@@ -129,3 +139,69 @@ def test_the_http_routes(recommender: Recommender) -> None:
     latency = client.get("/latency").json()
     assert latency["requests"] == 4  # refused requests are not timed
     assert 0 < latency["p50_ms"] <= latency["p95_ms"] <= latency["p99_ms"]
+
+
+def test_a_bundle_round_trip_serves_the_same_recommendations(
+    recommender: Recommender, tmp_path: Path
+) -> None:
+    frame = interactions()
+    ids = IdMap.fit(frame)
+    folder = save_bundle(tmp_path / "bundle", recommender._model, ids, ids.encode(frame))
+    assert sorted(p.name for p in folder.iterdir()) == ["ids.json", "interactions.npz", "model.pt"]
+    loaded = load_bundle(folder)
+    assert (loaded.users, loaded.items) == (3, 8)
+    for user in (10, 20, 30, 999):
+        assert loaded.recommend(user, k=4) == recommender.recommend(user, k=4)
+    assert loaded.recommend(20, k=8, exclude_seen=False) == recommender.recommend(
+        20, k=8, exclude_seen=False
+    )
+    assert load_bundle(folder, IndexConfig("ivf", nlist=2, nprobe=2)).index_kind == "ivf"
+
+
+def test_text_ids_survive_the_round_trip(tmp_path: Path) -> None:
+    frame = interactions()
+    frame["user_id"] = "u" + frame["user_id"].astype(str)
+    frame["item_id"] = "sku-" + frame["item_id"].astype(str)
+    ids = IdMap.fit(frame)
+    torch.manual_seed(1)
+    model = TwoTower(TowerConfig(n_users=3, n_items=8, output_dim=8))
+    before = Recommender(model, ids, ids.encode(frame))
+    after = load_bundle(save_bundle(tmp_path, model, ids, ids.encode(frame)))
+    assert after.recommend("u10", k=3) == before.recommend("u10", k=3)
+    assert after.recommend("u10", k=3).source == "model"
+    assert all(str(item).startswith("sku-") for item in after.recommend("u10", k=3).items)
+
+
+def test_incomplete_and_inconsistent_bundles_are_refused(
+    recommender: Recommender, tmp_path: Path
+) -> None:
+    frame = interactions()
+    ids = IdMap.fit(frame)
+    folder = save_bundle(tmp_path / "b", recommender._model, ids, ids.encode(frame))
+    with pytest.raises(BundleError, match=r"ids\.json, interactions\.npz missing"):
+        (tmp_path / "half").mkdir()
+        (tmp_path / "half" / "model.pt").write_bytes((folder / "model.pt").read_bytes())
+        load_bundle(tmp_path / "half")
+    (folder / "ids.json").write_text('{"users": [10, 20, 30], "items": [100, 101]}')
+    with pytest.raises(BundleError, match="users or items the ID map lacks"):
+        load_bundle(folder)
+    (folder / "ids.json").write_text("not json")
+    with pytest.raises(BundleError, match="damaged bundle"):
+        load_bundle(folder)
+
+
+def test_the_app_factory_reads_the_bundle_named_in_the_environment(
+    recommender: Recommender, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = interactions()
+    ids = IdMap.fit(frame)
+    save_bundle(tmp_path, recommender._model, ids, ids.encode(frame))
+    monkeypatch.delenv("RECSYS_BUNDLE", raising=False)
+    with pytest.raises(BundleError, match="set RECSYS_BUNDLE"):
+        app_from_env()
+    monkeypatch.setenv("RECSYS_BUNDLE", str(tmp_path))
+    client = TestClient(app_from_env())
+    assert client.get("/health").json()["items"] == 8
+    assert client.get("/recommendations/10", params={"k": 4}).json()["items"] == list(
+        recommender.recommend(10, k=4).items
+    )

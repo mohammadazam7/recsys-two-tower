@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `save_bundle`, `load_bundle` and `app_from_env`: a trained model, its IDs and its
+  interactions as one folder with nothing pickled, and a factory that starts the
+  server from it with `uvicorn recsys.serving:app_from_env --factory`.
 - `recsys.serving`: a `Recommender` built once from the model, the item index and the
   training interactions, a FastAPI app with `/recommendations/{user_id}`, `/health` and
   `/latency`, a popularity fallback for unknown users, and
