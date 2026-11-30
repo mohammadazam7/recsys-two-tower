@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `recsys.serving`: a `Recommender` built once from the model, the item index and the
+  training interactions, a FastAPI app with `/recommendations/{user_id}`, `/health` and
+  `/latency`, a popularity fallback for unknown users, and
+  `examples/serving_benchmark.py`, which times a request in three places.
 - `recsys.ranking`: a listwise ranker over retrieved candidates, and
   `examples/ranking_benchmark.py`, which compares it with retrieval order and reports
   the difference with a bootstrap interval.

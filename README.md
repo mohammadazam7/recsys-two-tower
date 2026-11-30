@@ -6,8 +6,8 @@ A two-stage recommender: a two-tower model retrieves a few hundred candidates pe
 an approximate nearest neighbour index, and a ranking model orders them. Both stages are
 evaluated offline on a held-out temporal split and served behind a FastAPI endpoint.
 
-> **Status:** milestone 4. Retrieval, approximate search and the ranking stage are built
-> and measured; the serving API is next. See the
+> **Status:** milestone 5. Retrieval, approximate search, the ranking stage and the
+> serving API are built and measured. See the
 > [roadmap](docs/ROADMAP.md) for milestone dates.
 
 ## Overview
@@ -156,6 +156,62 @@ in a column retrieval does not use, it takes NDCG@5 from below 0.3 to above 0.9.
 ```bash
 python examples/ranking_benchmark.py
 ```
+
+## Serving: where a request spends its time
+
+`recsys.serving` puts the model behind HTTP. A `Recommender` is built once at start: the
+user tower, an item index, the raw IDs behind the dense indices and what each user has
+already interacted with. `create_app` wraps it in a FastAPI application:
+
+```text
+GET /recommendations/42?k=3
+{"user_id": 42, "items": [1873, 12, 990], "source": "model"}
+
+GET /recommendations/someone-new?k=3
+{"user_id": "someone-new", "items": [7, 51, 3], "source": "popular"}
+```
+
+```python
+from recsys.serving import Recommender, create_app
+
+app = create_app(Recommender(model, ids, train))  # then: uvicorn your_module:app
+```
+
+`model`, `ids` and `train` are the trained two-tower model, its `IdMap` and the encoded
+training interactions; `pip install -e ".[serve]"` adds FastAPI and uvicorn.
+
+A user the model was not trained on has no embedding. They get the most popular items,
+and the response says so, because a caller that cannot tell a personal list from a
+fallback cannot measure either. The item IDs above are illustrative.
+
+One request at a time from one client, 2,000 requests, 19,823 items, top 10, one in ten
+for an unknown user (`examples/serving_benchmark.py`):
+
+| Index | Where it is timed | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| flat (exact) | direct call | 0.38 | 0.45 | 0.49 |
+| flat (exact) | inside the route | 0.62 | 0.83 | 3.53 |
+| flat (exact) | whole HTTP request | 1.99 | 2.51 | 6.49 |
+| IVF, nprobe 4 | direct call | 0.11 | 0.18 | 0.25 |
+| IVF, nprobe 4 | inside the route | 0.34 | 0.54 | 0.75 |
+| IVF, nprobe 4 | whole HTTP request | 1.76 | 2.42 | 2.70 |
+
+- **The search is not where the time goes.** Finding the items takes 0.1 to 0.4 ms; a
+  whole request takes about 2 ms. HTTP parsing, validation and JSON cost several times
+  more than the model and the index together.
+- **So the index barely shows from outside.** IVF is over three times faster than exact
+  search in a direct call and about a tenth faster for the whole request. At this
+  catalog size a faster index is not what would make the service faster.
+- **The route is slower than the direct call** by 0.2 to 0.3 ms for the same work.
+  FastAPI runs it on a worker thread; this benchmark does not separate that from
+  other overhead.
+
+Read the differences loosely: a second run of the same script gave 1.38 ms (exact) and
+1.95 ms (IVF) for the whole request at the median, so run-to-run variation is as large
+as the gap between the two indexes. Measured on 2 vCPUs of an Intel Xeon at 2.30GHz
+with the server and the client on the same machine, torch and FAISS limited to one
+thread each, FastAPI 0.165 and uvicorn 0.55. No concurrency and no network are
+involved, so this is a floor for latency, not a capacity figure.
 
 ## Design decisions
 

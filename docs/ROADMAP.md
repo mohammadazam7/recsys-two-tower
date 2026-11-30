@@ -11,7 +11,7 @@ Each milestone lands on its own branch with tests and is merged when complete. C
       recall versus exact search, latency per query.
 - [x] **M4: Ranking** (Nov 28). Ranking model over retrieved candidates, NDCG@k
       and MAP@k, comparison against retrieval-only ordering.
-- [ ] **M5: Serving** (Nov 22 to Nov 26). FastAPI endpoint for top-k recommendations, model
+- [x] **M5: Serving** (Nov 29). FastAPI endpoint for top-k recommendations, model
       and index loading, request latency measurement.
 - [ ] **M6: v1.0** (Nov 27 to Nov 30). Published results with hardware, design notes,
       CHANGELOG and release.

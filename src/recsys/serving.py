@@ -1,0 +1,185 @@
+"""Serve top-k recommendations over HTTP, and measure what a request costs.
+
+Two layers, so that the part worth testing does not need a web server:
+
+- :class:`Recommender` holds what a request needs in memory: the user tower, an item index
+  built once at start, the raw IDs behind the dense indices, and what each user has
+  already interacted with. ``recommend`` maps a raw user ID to raw item IDs.
+- :func:`create_app` wraps it in a FastAPI application with three routes:
+  ``/recommendations/{user_id}``, ``/health`` and ``/latency``.
+
+A user the model was not trained on has no embedding. The service does not fail for
+them: it returns the most popular items and says so in the response (``"source":
+"popular"``), because a caller that cannot tell a personal list from a fallback cannot
+measure either.
+
+Latency is recorded inside the route, around the recommendation only, and reported as
+percentiles over the most recent requests. It leaves out the network and the JSON
+encoding, which ``examples/serving_benchmark.py`` measures from the client side.
+
+FastAPI is an optional dependency (``pip install recsys-two-tower[serve]``); importing
+this module does not need it, only ``create_app`` does.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import Collection, Hashable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pandas as pd
+import torch
+
+from recsys.data import IdMap
+from recsys.index import IndexConfig, ItemIndex, retrieve
+from recsys.model import TwoTower
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+PERSONAL, POPULAR = "model", "popular"
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    user_id: Hashable
+    items: tuple[Hashable, ...]  # raw item IDs, best first
+    source: str  # "model" for a known user, "popular" for one the model has not seen
+
+
+class Recommender:
+    """Everything a request needs, built once.
+
+    ``train`` is the encoded training frame (``user_idx`` and ``item_idx`` columns); it
+    gives the items to leave out for each user and the popularity order for the fallback.
+    """
+
+    def __init__(
+        self,
+        model: TwoTower,
+        ids: IdMap,
+        train: pd.DataFrame,
+        index: IndexConfig | None = None,
+    ) -> None:
+        self._model = model.eval()
+        self._ids = ids
+        with torch.no_grad():
+            items = model.item_embeddings().numpy()
+        if len(items) != len(ids.items):
+            raise ValueError(
+                f"the model has {len(items)} items and the ID map {len(ids.items)}; "
+                "they must come from the same training run"
+            )
+        self._index = ItemIndex(items, index)
+        self._seen: dict[int, set[int]] = {}
+        for user, item in zip(train["user_idx"], train["item_idx"], strict=True):
+            self._seen.setdefault(int(user), set()).add(int(item))
+        counts = np.bincount(train["item_idx"].to_numpy(), minlength=len(items))
+        # Most interactions first; ties by item index so the order is stable.
+        self._popular = np.lexsort((np.arange(len(items)), -counts))
+        self._user_position: Mapping[Hashable, int] = {
+            user: position for position, user in enumerate(ids.users)
+        }
+
+    @property
+    def users(self) -> int:
+        return len(self._ids.users)
+
+    @property
+    def items(self) -> int:
+        return int(self._index.size)
+
+    @property
+    def index_kind(self) -> str:
+        return str(self._index.config.kind)
+
+    def _raw(self, found: Sequence[int] | np.ndarray) -> tuple[Hashable, ...]:
+        return tuple(_plain(self._ids.items[int(i)]) for i in found if i >= 0)
+
+    def recommend(
+        self, user_id: Hashable, k: int = 10, *, exclude_seen: bool = True
+    ) -> Recommendation:
+        if not 1 <= k <= self.items:
+            raise ValueError(f"k must be between 1 and the {self.items} items in the catalog")
+        position = self._user_position.get(user_id)
+        if position is None:
+            return Recommendation(user_id, self._raw(self._popular[:k]), POPULAR)
+        with torch.no_grad():
+            query = self._model.user_embeddings(torch.as_tensor([position])).numpy()
+        skip: Collection[int] = self._seen.get(position, set()) if exclude_seen else set()
+        found = retrieve(self._index, query, k, [skip])[0]
+        return Recommendation(user_id, self._raw(found), PERSONAL)
+
+
+def _plain(value: object) -> Hashable:
+    """A numpy scalar as the Python value JSON can carry."""
+    plain: Hashable = value.item() if isinstance(value, np.generic) else value
+    return plain
+
+
+class LatencyLog:
+    """Durations of the most recent requests, in milliseconds."""
+
+    def __init__(self, keep: int = 10_000) -> None:
+        if keep < 1:
+            raise ValueError("keep must be at least 1")
+        self._recent: deque[float] = deque(maxlen=keep)
+        self.requests = 0
+
+    def add(self, milliseconds: float) -> None:
+        self._recent.append(milliseconds)
+        self.requests += 1
+
+    def summary(self) -> dict[str, float | int | None]:
+        values = np.array(self._recent)
+        some = len(values) > 0
+        return {
+            "requests": self.requests,
+            "window": len(values),
+            "p50_ms": float(np.percentile(values, 50)) if some else None,
+            "p95_ms": float(np.percentile(values, 95)) if some else None,
+            "p99_ms": float(np.percentile(values, 99)) if some else None,
+        }
+
+
+def create_app(recommender: Recommender, *, max_k: int = 100) -> FastAPI:
+    """The HTTP application. User IDs arrive as text; ``user_id`` is tried as an integer
+    first, because that is what every dataset this project loads uses."""
+    from fastapi import FastAPI, HTTPException, Query
+
+    app = FastAPI(title="recsys-two-tower", docs_url=None, redoc_url=None)
+    log = LatencyLog()
+    limit = min(max_k, recommender.items)
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "users": recommender.users,
+            "items": recommender.items,
+            "index": recommender.index_kind,
+        }
+
+    @app.get("/recommendations/{user_id}")
+    def recommendations(
+        user_id: str,
+        k: int | None = Query(None, ge=1),
+        exclude_seen: bool = True,
+    ) -> dict[str, Any]:
+        k = min(10, limit) if k is None else k
+        if k > limit:
+            raise HTTPException(status_code=422, detail=f"k must be at most {limit}")
+        key: Hashable = int(user_id) if user_id.lstrip("-").isdigit() else user_id
+        started = time.perf_counter()
+        result = recommender.recommend(key, k, exclude_seen=exclude_seen)
+        log.add((time.perf_counter() - started) * 1000)
+        return {"user_id": result.user_id, "items": list(result.items), "source": result.source}
+
+    @app.get("/latency")
+    def latency() -> dict[str, float | int | None]:
+        return log.summary()
+
+    return app
