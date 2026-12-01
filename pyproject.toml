@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "recsys-two-tower"
-version = "0.1.0"
+version = "1.0.0"
 description = "Two-tower retrieval and ranking recommender with ANN serving and offline evaluation."
 readme = "README.md"
 requires-python = ">=3.11"
