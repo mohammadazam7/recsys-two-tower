@@ -122,6 +122,43 @@ class Recommender:
         return Recommendation(user_id, self._raw(found), PERSONAL)
 
 
+def recommend_many(
+    recommender: Recommender,
+    user_ids: Sequence[Hashable],
+    k: int = 10,
+    *,
+    exclude_seen: bool = True,
+) -> list[Recommendation]:
+    """Recommendations for several users, in the order asked.
+
+    Known users share one pass through the user tower and one index search, which is
+    what a caller scoring a page of users wants. Each result is identical to what
+    ``Recommender.recommend`` returns for that user alone; unknown users get the
+    popularity fallback as usual.
+    """
+    if not 1 <= k <= recommender.items:
+        raise ValueError(f"k must be between 1 and the {recommender.items} items in the catalog")
+    positions = [recommender._user_position.get(user) for user in user_ids]
+    known = [p for p in positions if p is not None]
+    found: dict[int, tuple[Hashable, ...]] = {}
+    if known:
+        unique = sorted(set(known))
+        with torch.no_grad():
+            queries = recommender._model.user_embeddings(torch.as_tensor(unique)).numpy()
+        skips: list[Collection[int]] = [
+            recommender._seen.get(p, set()) if exclude_seen else set() for p in unique
+        ]
+        rows = retrieve(recommender._index, queries, k, skips)
+        found = {p: recommender._raw(row) for p, row in zip(unique, rows, strict=True)}
+    popular = recommender._raw(recommender._popular[:k])
+    return [
+        Recommendation(user, popular, POPULAR)
+        if position is None
+        else Recommendation(user, found[position], PERSONAL)
+        for user, position in zip(user_ids, positions, strict=True)
+    ]
+
+
 MODEL_FILE, IDS_FILE, SEEN_FILE = "model.pt", "ids.json", "interactions.npz"
 BUNDLE_ENV = "RECSYS_BUNDLE"
 
@@ -212,10 +249,10 @@ class LatencyLog:
         }
 
 
-def create_app(recommender: Recommender, *, max_k: int = 100) -> FastAPI:
+def create_app(recommender: Recommender, *, max_k: int = 100, max_users: int = 256) -> FastAPI:
     """The HTTP application. User IDs arrive as text; ``user_id`` is tried as an integer
     first, because that is what every dataset this project loads uses."""
-    from fastapi import FastAPI, HTTPException, Query
+    from fastapi import Body, FastAPI, HTTPException, Query
 
     app = FastAPI(title="recsys-two-tower", docs_url=None, redoc_url=None)
     log = LatencyLog()
@@ -244,6 +281,28 @@ def create_app(recommender: Recommender, *, max_k: int = 100) -> FastAPI:
         result = recommender.recommend(key, k, exclude_seen=exclude_seen)
         log.add((time.perf_counter() - started) * 1000)
         return {"user_id": result.user_id, "items": list(result.items), "source": result.source}
+
+    @app.post("/recommendations")
+    def batch(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+        users = body.get("user_ids")
+        k = body.get("k", min(10, limit))
+        exclude = body.get("exclude_seen", True)
+        if not isinstance(users, list) or not users or len(users) > max_users:
+            raise HTTPException(422, f"user_ids must be a list of 1 to {max_users} IDs")
+        if not all(isinstance(u, int | str) and not isinstance(u, bool) for u in users):
+            raise HTTPException(422, "each user ID must be a number or a string")
+        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= limit:
+            raise HTTPException(422, f"k must be a whole number from 1 to {limit}")
+        if not isinstance(exclude, bool):
+            raise HTTPException(422, "exclude_seen must be true or false")
+        started = time.perf_counter()
+        results = recommend_many(recommender, users, k, exclude_seen=exclude)
+        log.add((time.perf_counter() - started) * 1000)
+        return {
+            "results": [
+                {"user_id": r.user_id, "items": list(r.items), "source": r.source} for r in results
+            ]
+        }
 
     @app.get("/latency")
     def latency() -> dict[str, float | int | None]:

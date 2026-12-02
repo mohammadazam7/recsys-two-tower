@@ -205,3 +205,48 @@ def test_the_app_factory_reads_the_bundle_named_in_the_environment(
     assert client.get("/recommendations/10", params={"k": 4}).json()["items"] == list(
         recommender.recommend(10, k=4).items
     )
+
+
+def test_many_users_get_exactly_what_each_would_get_alone(recommender: Recommender) -> None:
+    from recsys.serving import recommend_many
+
+    users = [30, 999, 10, 20, 10, "nobody"]
+    for exclude in (True, False):
+        many = recommend_many(recommender, users, k=4, exclude_seen=exclude)
+        assert many == [recommender.recommend(u, k=4, exclude_seen=exclude) for u in users]
+    assert [r.source for r in recommend_many(recommender, users, k=2)] == [
+        "model", "popular", "model", "model", "model", "popular"
+    ]  # fmt: skip
+    assert recommend_many(recommender, [], k=3) == []
+    with pytest.raises(ValueError, match="between 1 and the 8 items"):
+        recommend_many(recommender, [10], k=9)
+
+
+def test_the_batch_route(recommender: Recommender) -> None:
+    client = TestClient(create_app(recommender, max_k=5, max_users=3))
+    reply = client.post("/recommendations", json={"user_ids": [10, "someone-new", 20], "k": 3})
+    assert reply.status_code == 200
+    assert reply.json()["results"] == [
+        {"user_id": 10, "items": list(recommender.recommend(10, k=3).items), "source": "model"},
+        {"user_id": "someone-new", "items": [103, 101, 100], "source": "popular"},
+        {"user_id": 20, "items": list(recommender.recommend(20, k=3).items), "source": "model"},
+    ]
+    seen_too = client.post(
+        "/recommendations", json={"user_ids": [10], "k": 5, "exclude_seen": False}
+    ).json()
+    assert seen_too["results"][0]["items"] == list(
+        recommender.recommend(10, k=5, exclude_seen=False).items
+    )
+    assert client.get("/latency").json()["requests"] == 2  # one timing per batch
+    for bad in (
+        {"user_ids": []},
+        {"user_ids": [1, 2, 3, 4]},
+        {"user_ids": "10"},
+        {"user_ids": [10, None]},
+        {"user_ids": [10], "k": 6},
+        {"user_ids": [10], "k": "3"},
+        {"user_ids": [10], "exclude_seen": "no"},
+        {},
+    ):
+        assert client.post("/recommendations", json=bad).status_code == 422
+    assert client.get("/latency").json()["requests"] == 2  # refused batches are not timed
