@@ -193,6 +193,15 @@ index order as JSON, and the interactions as two integer arrays. Nothing in it i
 pickled, so loading a bundle cannot run code. Within one process,
 `create_app(Recommender(model, ids, train))` skips the folder.
 
+Several users can be scored in one request, sharing one pass through the user tower and
+one index search. Each result is identical to the single-user answer, which a test
+checks:
+
+```text
+POST /recommendations
+{"user_ids": [42, "someone-new"], "k": 3}
+```
+
 A user the model was not trained on has no embedding. They get the most popular items,
 and the response says so, because a caller that cannot tell a personal list from a
 fallback cannot measure either. The item IDs above are illustrative.

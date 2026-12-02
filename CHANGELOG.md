@@ -5,6 +5,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `POST /recommendations` and `recommend_many`: several users in one request, each
+  result identical to the single-user answer.
+
 ## [1.0.0] - 2026-12-01
 
 The first release: retrieval, approximate search, ranking, and serving, each with its
