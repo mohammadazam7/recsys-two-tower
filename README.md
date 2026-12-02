@@ -6,7 +6,7 @@ A two-stage recommender: a two-tower model retrieves a few hundred candidates pe
 an approximate nearest neighbour index, and a ranking model orders them. Both stages are
 evaluated offline on a held-out temporal split and served behind a FastAPI endpoint.
 
-> **Status:** milestone 5. Retrieval, approximate search, the ranking stage and the
+> **Status:** version 1.0. Retrieval, approximate search, the ranking stage and the
 > serving API are built and measured. See the
 > [roadmap](docs/ROADMAP.md) for milestone dates.
 

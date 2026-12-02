@@ -13,5 +13,5 @@ Each milestone lands on its own branch with tests and is merged when complete. C
       and MAP@k, comparison against retrieval-only ordering.
 - [x] **M5: Serving** (Nov 29). FastAPI endpoint for top-k recommendations, model
       and index loading, request latency measurement.
-- [ ] **M6: v1.0** (Nov 27 to Nov 30). Published results with hardware, design notes,
+- [x] **M6: v1.0** (Dec 1). Published results with hardware, design notes,
       CHANGELOG and release.

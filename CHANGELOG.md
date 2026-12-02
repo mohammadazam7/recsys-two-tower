@@ -5,6 +5,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-01
+
+The first release: retrieval, approximate search, ranking, and serving, each with its
+measured result in the README.
+
 ### Added
 - `save_bundle`, `load_bundle` and `app_from_env`: a trained model, its IDs and its
   interactions as one folder with nothing pickled, and a factory that starts the
