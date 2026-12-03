@@ -250,3 +250,23 @@ def test_the_batch_route(recommender: Recommender) -> None:
     ):
         assert client.post("/recommendations", json=bad).status_code == 422
     assert client.get("/latency").json()["requests"] == 2  # refused batches are not timed
+
+
+def test_the_service_reports_how_often_it_fell_back_to_popular_items(
+    recommender: Recommender,
+) -> None:
+    client = TestClient(create_app(recommender, max_k=5))
+    start = client.get("/latency").json()
+    assert (start["model_results"], start["popular_results"], start["popular_share"]) == (
+        0,
+        0,
+        None,
+    )
+    client.get("/recommendations/10")
+    client.get("/recommendations/nobody")
+    client.post("/recommendations", json={"user_ids": [20, "x", "y", 30], "k": 2})
+    client.get("/recommendations/10", params={"k": 99})  # refused, so not counted
+    after = client.get("/latency").json()
+    assert (after["model_results"], after["popular_results"]) == (3, 3)
+    assert after["popular_share"] == 0.5
+    assert after["requests"] == 3  # the batch is one request and four results

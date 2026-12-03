@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `/latency` reports how many results came from the model and how many were the
+  popularity fallback, with the fallback's share.
 - `POST /recommendations` and `recommend_many`: several users in one request, each
   result identical to the single-user answer.
 

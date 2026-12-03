@@ -202,6 +202,10 @@ POST /recommendations
 {"user_ids": [42, "someone-new"], "k": 3}
 ```
 
+`/latency` also reports `popular_share`, the share of results that were the fallback.
+A service can be fast and healthy while most of the users it is asked about are
+unknown to it, and latency alone would not show that.
+
 A user the model was not trained on has no embedding. They get the most popular items,
 and the response says so, because a caller that cannot tell a personal list from a
 fallback cannot measure either. The item IDs above are illustrative.
