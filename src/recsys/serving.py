@@ -256,6 +256,7 @@ def create_app(recommender: Recommender, *, max_k: int = 100, max_users: int = 2
 
     app = FastAPI(title="recsys-two-tower", docs_url=None, redoc_url=None)
     log = LatencyLog()
+    served = {PERSONAL: 0, POPULAR: 0}  # results by where they came from
     limit = min(max_k, recommender.items)
 
     @app.get("/health")
@@ -280,6 +281,7 @@ def create_app(recommender: Recommender, *, max_k: int = 100, max_users: int = 2
         started = time.perf_counter()
         result = recommender.recommend(key, k, exclude_seen=exclude_seen)
         log.add((time.perf_counter() - started) * 1000)
+        served[result.source] += 1
         return {"user_id": result.user_id, "items": list(result.items), "source": result.source}
 
     @app.post("/recommendations")
@@ -298,6 +300,8 @@ def create_app(recommender: Recommender, *, max_k: int = 100, max_users: int = 2
         started = time.perf_counter()
         results = recommend_many(recommender, users, k, exclude_seen=exclude)
         log.add((time.perf_counter() - started) * 1000)
+        for result in results:
+            served[result.source] += 1
         return {
             "results": [
                 {"user_id": r.user_id, "items": list(r.items), "source": r.source} for r in results
@@ -306,6 +310,14 @@ def create_app(recommender: Recommender, *, max_k: int = 100, max_users: int = 2
 
     @app.get("/latency")
     def latency() -> dict[str, float | int | None]:
-        return log.summary()
+        total = served[PERSONAL] + served[POPULAR]
+        return {
+            **log.summary(),
+            "model_results": served[PERSONAL],
+            "popular_results": served[POPULAR],
+            # The share of results that were the fallback and not a recommendation. A
+            # service can be fast and healthy while most of its users are unknown to it.
+            "popular_share": served[POPULAR] / total if total else None,
+        }
 
     return app
