@@ -13,6 +13,9 @@ All notable changes are recorded here. The format follows
 - `POST /recommendations` and `recommend_many`: several users in one request, each
   result identical to the single-user answer.
 
+### Fixed
+- Cap `opentelemetry-api` below 1.46: its 1.46.0 release breaks the FastAPI request logger, so every HTTP test failed.
+
 ## [1.0.0] - 2026-12-01
 
 The first release: retrieval, approximate search, ranking, and serving, each with its
