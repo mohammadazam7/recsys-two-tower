@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `examples/history_benchmark.py`: the model against popularity by length of user
+  history, with paired bootstrap intervals.
 - `/latency` reports how many results came from the model and how many were the
   popularity fallback, with the fallback's share.
 - `POST /recommendations` and `recommend_many`: several users in one request, each
