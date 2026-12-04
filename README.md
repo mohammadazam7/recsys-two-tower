@@ -70,6 +70,26 @@ at 2.10GHz with PyTorch 2.15 (CPU) and Python 3.11.
   popular items down and the model ends up well below the popularity baseline.
 - One held-out item per user means 2000 events, so a difference of 0.01 is within noise.
 
+Split by how much history each user had in training (`examples/history_benchmark.py`,
+the same model and data, hit rate at 20 with a paired bootstrap interval):
+
+| Interactions in training | Users | Model | Popularity | Model minus popularity |
+|---|---|---|---|---|
+| 18 to 42 | 493 | 0.298 | 0.286 | +0.012 (-0.016 to +0.041) |
+| 43 to 65 | 488 | 0.273 | 0.225 | +0.047 (+0.010 to +0.084) |
+| 66 to 92 | 513 | 0.234 | 0.224 | +0.010 (-0.019 to +0.041) |
+| 93 to 118 | 506 | 0.259 | 0.202 | +0.057 (+0.024 to +0.089) |
+| all | 2,000 | 0.266 | 0.234 | +0.032 (+0.016 to +0.048) |
+
+- **Over all users the model's lead is real**: +0.032, with an interval clear of zero.
+- **There is no clean trend with history length.** The lead is clear in two quarters
+  and not in the other two; 500 users a group is too few to say more.
+- **Popularity gets worse as history grows** (0.286 to 0.202) and the model does not
+  fall as fast. A user with a long history has already interacted with most popular
+  items, which are then excluded, so the fallback runs out of good guesses first.
+- **The two lists overlap a lot**: 55% of the model's top 20 are also in popularity's,
+  which is what the weak personal signal in this generator allows.
+
 ```bash
 python examples/train_synthetic.py
 ```
