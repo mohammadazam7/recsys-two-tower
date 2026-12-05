@@ -80,3 +80,23 @@ def test_bad_inputs_are_refused(
     for metric in (ndcg_at_k, map_at_k, mrr_at_k, recall_at_k):
         with pytest.raises(ValueError, match=message):
             metric(ranked, relevant, k)
+
+
+def test_catalog_coverage_counts_items_shown_to_anyone() -> None:
+    from recsys.metrics import catalog_coverage
+
+    ranked = np.array([[0, 1, 2], [0, 1, 3], [0, -1, -1]])
+    assert catalog_coverage(ranked, n_items=10, k=2) == pytest.approx(0.2)
+    assert catalog_coverage(ranked, n_items=10, k=3) == pytest.approx(0.4)
+    with pytest.raises(ValueError, match="outside a catalogue"):
+        catalog_coverage(ranked, n_items=3, k=3)
+
+
+def test_exposure_gini_is_zero_when_even_and_high_when_one_item_dominates() -> None:
+    from recsys.metrics import exposure_gini
+
+    even = np.array([[0, 1], [2, 3]])
+    assert exposure_gini(even, n_items=4, k=2) == pytest.approx(0.0)
+    same = np.array([[0], [0], [0], [0]])
+    assert exposure_gini(same, n_items=4, k=1) == pytest.approx(0.75)
+    assert exposure_gini(np.array([[-1, -1]]), n_items=4, k=2) == 0.0

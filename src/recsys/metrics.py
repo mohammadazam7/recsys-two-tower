@@ -125,3 +125,50 @@ def paired_difference(
     means = difference[picks].mean(axis=1)
     low, high = np.percentile(means, [2.5, 97.5])
     return float(difference.mean()), float(low), float(high)
+
+
+def catalog_coverage(ranked: np.ndarray, n_items: int, k: int) -> float:
+    """Share of the catalogue that appears in at least one user's top k.
+
+    Accuracy metrics can rise while every user is shown the same few hundred items;
+    a popularity list has the lowest coverage possible, k items out of the whole
+    catalogue. Unfilled places (-1) are ignored.
+    """
+    if n_items <= 0:
+        raise ValueError("n_items must be positive")
+    lists = np.asarray(ranked)
+    if lists.ndim != 2 or lists.shape[0] == 0:
+        raise ValueError("ranked must be a non-empty matrix of item ids, one row per user")
+    if k <= 0:
+        raise ValueError("k must be positive")
+    top = lists[:, :k]
+    shown = np.unique(top[top >= 0])
+    if shown.size and shown.max() >= n_items:
+        raise ValueError(f"item id {int(shown.max())} is outside a catalogue of {n_items}")
+    return float(shown.size / n_items)
+
+
+def exposure_gini(ranked: np.ndarray, n_items: int, k: int) -> float:
+    """How unevenly top-k places are spread over the catalogue, from 0 to almost 1.
+
+    Counts how often each item is shown across all users' top k and returns the Gini
+    coefficient of those counts, items never shown included. 0 means every item is
+    shown equally often; a value near 1 means a few items take nearly every place.
+    """
+    if n_items <= 0:
+        raise ValueError("n_items must be positive")
+    lists = np.asarray(ranked)
+    if lists.ndim != 2 or lists.shape[0] == 0:
+        raise ValueError("ranked must be a non-empty matrix of item ids, one row per user")
+    if k <= 0:
+        raise ValueError("k must be positive")
+    top = lists[:, :k]
+    items = top[top >= 0]
+    if items.size and items.max() >= n_items:
+        raise ValueError(f"item id {int(items.max())} is outside a catalogue of {n_items}")
+    counts = np.sort(np.bincount(items, minlength=n_items)).astype(float)
+    total = counts.sum()
+    if total == 0:
+        return 0.0
+    ranks = np.arange(1, n_items + 1)
+    return float((2 * (ranks * counts).sum()) / (n_items * total) - (n_items + 1) / n_items)
