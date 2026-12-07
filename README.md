@@ -89,6 +89,12 @@ the same model and data, hit rate at 20 with a paired bootstrap interval):
   items, which are then excluded, so the fallback runs out of good guesses first.
 - **The two lists overlap a lot**: 55% of the model's top 20 are also in popularity's,
   which is what the weak personal signal in this generator allows.
+- **The model spreads its places over far more of the catalogue.** Across all 2,000
+  top-20 lists, 89% of the 400 items appear at least once for the model against 18% for
+  popularity, and the exposure Gini (0 when every item is shown equally often) is 0.72
+  against 0.89. Popularity reaches 18% rather than 5% (20 of 400) only because each
+  user's already-seen items are skipped. `recsys.metrics.catalog_coverage` and
+  `exposure_gini` compute both.
 
 ```bash
 python examples/train_synthetic.py

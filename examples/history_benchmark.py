@@ -22,7 +22,7 @@ import torch
 from recsys.data import IdMap, temporal_split
 from recsys.datasets import synthetic_interactions
 from recsys.index import IndexConfig, ItemIndex, retrieve
-from recsys.metrics import paired_difference
+from recsys.metrics import catalog_coverage, exposure_gini, paired_difference
 from recsys.model import TowerConfig
 from recsys.train import TrainConfig, fit
 
@@ -92,6 +92,15 @@ def main() -> None:
         f"| all | {len(users):,} | {model_hit.mean():.3f} | {popular_hit.mean():.3f} "
         f"| {mean:+.3f} ({lower:+.3f} to {upper:+.3f}) |"
     )
+
+    n_items = len(ids.items)
+    model_ranked = np.array([list(row) for row in found])
+    popular_ranked = np.array(popular_top)
+    for name, ranked in (("model", model_ranked), ("popularity", popular_ranked)):
+        print(
+            f"{name}: catalogue coverage {catalog_coverage(ranked, n_items, args.k):.0%}, "
+            f"exposure Gini {exposure_gini(ranked, n_items, args.k):.2f}"
+        )
 
 
 if __name__ == "__main__":
