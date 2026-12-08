@@ -95,6 +95,11 @@ the same model and data, hit rate at 20 with a paired bootstrap interval):
   against 0.89. Popularity reaches 18% rather than 5% (20 of 400) only because each
   user's already-seen items are skipped. `recsys.metrics.catalog_coverage` and
   `exposure_gini` compute both.
+- **But it still leans on popular items.** The mean popularity percentile of the items
+  it shows is 0.85 against 0.94 for popularity, where 1 is the most popular item and 0
+  the rarest (`recsys.metrics.mean_popularity_percentile`, from training interactions).
+  The wider coverage comes mostly from items that are still fairly popular, not from
+  the long tail.
 
 ```bash
 python examples/train_synthetic.py

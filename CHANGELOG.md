@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `metrics.mean_popularity_percentile`: how mainstream the shown items are; the history
+  benchmark prints it.
 - `metrics.catalog_coverage` and `metrics.exposure_gini`: how much of the catalogue the
   top k lists reach and how unevenly places are spread; the history benchmark prints both.
 - `examples/history_benchmark.py`: the model against popularity by length of user

@@ -172,3 +172,37 @@ def exposure_gini(ranked: np.ndarray, n_items: int, k: int) -> float:
         return 0.0
     ranks = np.arange(1, n_items + 1)
     return float((2 * (ranks * counts).sum()) / (n_items * total) - (n_items + 1) / n_items)
+
+
+def mean_popularity_percentile(ranked: np.ndarray, item_counts: np.ndarray, k: int) -> float:
+    """How mainstream the shown items are, from 0 (rarest) to 1 (most popular).
+
+    Each item gets the share of the catalogue that is less popular than it, by
+    ``item_counts`` (training interactions per item, ties sharing the average); the
+    result is the mean over every filled top-k place. A popularity list scores close to
+    1; a model that surfaces long-tail items scores lower. Unfilled places (-1) are
+    ignored.
+    """
+    counts = np.asarray(item_counts, dtype=float)
+    if counts.ndim != 1 or counts.size == 0:
+        raise ValueError("item_counts must be a non-empty vector, one count per item")
+    lists = np.asarray(ranked)
+    if lists.ndim != 2 or lists.shape[0] == 0:
+        raise ValueError("ranked must be a non-empty matrix of item ids, one row per user")
+    if k <= 0:
+        raise ValueError("k must be positive")
+    top = lists[:, :k]
+    items = top[top >= 0]
+    if items.size == 0:
+        raise ValueError("no filled places to score")
+    if items.max() >= counts.size:
+        raise ValueError(f"item id {int(items.max())} is outside a catalogue of {counts.size}")
+    order = counts.argsort(kind="stable")
+    ranks = np.empty(counts.size)
+    ranks[order] = np.arange(counts.size)
+    # Average rank among ties, so equally popular items get the same value.
+    for value in np.unique(counts):
+        tied = counts == value
+        ranks[tied] = ranks[tied].mean()
+    percentile = ranks / max(counts.size - 1, 1)
+    return float(percentile[items].mean())
