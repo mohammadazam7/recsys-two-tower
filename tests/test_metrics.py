@@ -100,3 +100,16 @@ def test_exposure_gini_is_zero_when_even_and_high_when_one_item_dominates() -> N
     same = np.array([[0], [0], [0], [0]])
     assert exposure_gini(same, n_items=4, k=1) == pytest.approx(0.75)
     assert exposure_gini(np.array([[-1, -1]]), n_items=4, k=2) == 0.0
+
+
+def test_mean_popularity_percentile_is_high_for_popular_items() -> None:
+    from recsys.metrics import mean_popularity_percentile
+
+    counts = np.array([1, 2, 3, 4, 5])
+    assert mean_popularity_percentile(np.array([[4], [4]]), counts, k=1) == 1.0
+    assert mean_popularity_percentile(np.array([[0, -1]]), counts, k=2) == 0.0
+    assert mean_popularity_percentile(np.array([[1, 3]]), counts, k=2) == pytest.approx(0.5)
+    tied = np.array([2, 2, 9])
+    assert mean_popularity_percentile(np.array([[0], [1]]), tied, k=1) == pytest.approx(0.25)
+    with pytest.raises(ValueError, match="no filled places"):
+        mean_popularity_percentile(np.array([[-1]]), counts, k=1)

@@ -22,7 +22,12 @@ import torch
 from recsys.data import IdMap, temporal_split
 from recsys.datasets import synthetic_interactions
 from recsys.index import IndexConfig, ItemIndex, retrieve
-from recsys.metrics import catalog_coverage, exposure_gini, paired_difference
+from recsys.metrics import (
+    catalog_coverage,
+    exposure_gini,
+    mean_popularity_percentile,
+    paired_difference,
+)
 from recsys.model import TowerConfig
 from recsys.train import TrainConfig, fit
 
@@ -99,7 +104,8 @@ def main() -> None:
     for name, ranked in (("model", model_ranked), ("popularity", popular_ranked)):
         print(
             f"{name}: catalogue coverage {catalog_coverage(ranked, n_items, args.k):.0%}, "
-            f"exposure Gini {exposure_gini(ranked, n_items, args.k):.2f}"
+            f"exposure Gini {exposure_gini(ranked, n_items, args.k):.2f}, "
+            f"mean popularity percentile {mean_popularity_percentile(ranked, counts, args.k):.2f}"
         )
 
 
