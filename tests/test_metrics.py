@@ -113,3 +113,14 @@ def test_mean_popularity_percentile_is_high_for_popular_items() -> None:
     assert mean_popularity_percentile(np.array([[0], [1]]), tied, k=1) == pytest.approx(0.25)
     with pytest.raises(ValueError, match="no filled places"):
         mean_popularity_percentile(np.array([[-1]]), counts, k=1)
+
+
+def test_mean_overlap_counts_shared_items_per_user() -> None:
+    from recsys.metrics import mean_overlap
+
+    first = np.array([[1, 2, 3], [4, 5, -1]])
+    second = np.array([[3, 2, 9], [6, 7, -1]])
+    assert mean_overlap(first, second, k=3) == pytest.approx((2 / 3 + 0) / 2)
+    assert mean_overlap(first, first, k=2) == 1.0
+    with pytest.raises(ValueError, match="same users"):
+        mean_overlap(first, second[:1], k=3)
