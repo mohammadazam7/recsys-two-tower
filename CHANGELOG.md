@@ -18,6 +18,8 @@ All notable changes are recorded here. The format follows
   result identical to the single-user answer.
 
 ### Fixed
+- `metrics.paired_difference(..., resamples=0)` raises a `ValueError` instead of an
+  `IndexError` from an empty percentile.
 - Cap `opentelemetry-api` below 1.46: its 1.46.0 release breaks the FastAPI request logger, so every HTTP test failed.
 
 ## [1.0.0] - 2026-12-01

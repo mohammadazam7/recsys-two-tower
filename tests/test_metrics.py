@@ -113,3 +113,10 @@ def test_mean_popularity_percentile_is_high_for_popular_items() -> None:
     assert mean_popularity_percentile(np.array([[0], [1]]), tied, k=1) == pytest.approx(0.25)
     with pytest.raises(ValueError, match="no filled places"):
         mean_popularity_percentile(np.array([[-1]]), counts, k=1)
+
+
+def test_paired_difference_needs_at_least_one_resample() -> None:
+    from recsys.metrics import paired_difference
+
+    with pytest.raises(ValueError, match="resamples"):
+        paired_difference(np.array([1.0, 0.0]), np.array([0.0, 0.0]), resamples=0)

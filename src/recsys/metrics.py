@@ -119,6 +119,8 @@ def paired_difference(
     """
     if a.shape != b.shape or a.ndim != 1 or a.size == 0:
         raise ValueError("need two non-empty arrays of per-user values of the same length")
+    if resamples < 1:
+        raise ValueError("resamples must be at least 1")
     difference = a - b
     rng = np.random.default_rng(seed)
     picks = rng.integers(0, len(difference), size=(resamples, len(difference)))
