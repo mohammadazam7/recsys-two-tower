@@ -25,6 +25,7 @@ from recsys.index import IndexConfig, ItemIndex, retrieve
 from recsys.metrics import (
     catalog_coverage,
     exposure_gini,
+    mean_overlap,
     mean_popularity_percentile,
     paired_difference,
 )
@@ -71,8 +72,7 @@ def main() -> None:
         popular_top.append(top)
         popular_hit[i] = float(int(target) in top)
 
-    model_sets = [set(map(int, row)) for row in found]
-    overlap = np.mean([len(m & set(popular_top[i])) / args.k for i, m in enumerate(model_sets)])
+    overlap = mean_overlap(np.array([list(row) for row in found]), np.array(popular_top), args.k)
     print(
         f"{len(users):,} users, {len(ids.items):,} items, hit rate at {args.k}; the model's "
         f"top {args.k} shares {overlap:.0%} of its items with popularity's"

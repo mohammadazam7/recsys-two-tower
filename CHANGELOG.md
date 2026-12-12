@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `metrics.mean_overlap`: the mean share of each user's top k two rankings have in common;
+  the history benchmark uses it for its overlap with popularity.
 - `metrics.mean_popularity_percentile`: how mainstream the shown items are; the history
   benchmark prints it.
 - `metrics.catalog_coverage` and `metrics.exposure_gini`: how much of the catalogue the
