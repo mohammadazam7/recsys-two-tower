@@ -206,3 +206,23 @@ def mean_popularity_percentile(ranked: np.ndarray, item_counts: np.ndarray, k: i
         ranks[tied] = ranks[tied].mean()
     percentile = ranks / max(counts.size - 1, 1)
     return float(percentile[items].mean())
+
+
+def mean_overlap(first: np.ndarray, second: np.ndarray, k: int) -> float:
+    """Mean share of each user's top k that two rankings have in common, from 0 to 1.
+
+    Two models with similar accuracy can still show users different items; this says
+    how different. Both matrices hold one row per user in the same order. Unfilled
+    places (-1) do not count as shared, and the share is over k, so short lists lower
+    it.
+    """
+    a, b = np.asarray(first), np.asarray(second)
+    if a.ndim != 2 or a.shape[0] == 0 or b.shape[0] != a.shape[0]:
+        raise ValueError("both rankings need one row per user, for the same users")
+    if k <= 0:
+        raise ValueError("k must be positive")
+    shares = [
+        len({int(i) for i in x[:k] if i >= 0} & {int(i) for i in y[:k] if i >= 0}) / k
+        for x, y in zip(a, b, strict=True)
+    ]
+    return float(np.mean(shares))
